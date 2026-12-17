@@ -4,12 +4,16 @@ This document explains the `anonymize` and `onError` targets in `Makefile.pro` a
 
 ## Overview
 
-The `all` target drives the full build and calls both `anonymize` and `onError` automatically. Neither target needs to be invoked manually under normal circumstances.
+The `all` target drives the full build and calls `onError` automatically. It also calls `anonymize` when `SIGNALOID_ANONYMIZE` is enabled. Neither target needs to be invoked manually under normal circumstances.
 
 ```makefile
+SIGNALOID_ANONYMIZE	?= OFF
+ANONYMIZE_ENABLED	:= $(filter on 1 yes true,$(shell echo '$(strip $(SIGNALOID_ANONYMIZE))' | tr '[:upper:]' '[:lower:]'))
+ANONYMIZE_RUN		= make --makefile=$(MAKEFILE) anonymize 2>&1 || echo "[WARNING] anonymize failed. No anonymized LLVM IR was produced."
+
 all: Makefile.pro
-    make --makefile=Makefile.pro $(PROGRAM) filterAndOutput || { rc=$$?; make --makefile=Makefile.pro onError; make --makefile=Makefile.pro anonymize >/dev/null 2>&1 || true; exit $$rc; }
-    @make --makefile=Makefile.pro anonymize >/dev/null 2>&1 || true
+    make --makefile=Makefile.pro $(PROGRAM) filterAndOutput || { rc=$$?; make --makefile=Makefile.pro onError; $(if $(ANONYMIZE_ENABLED),$(ANONYMIZE_RUN);) exit $$rc; }
+    $(if $(ANONYMIZE_ENABLED),@$(ANONYMIZE_RUN))
 ```
 
 ---
@@ -22,16 +26,28 @@ Produces a sanitised copy of the compiled LLVM IR that can be shared or inspecte
 
 ### When it runs
 
-`anonymize` is called by the `all` target unconditionally — both on a successful build and on a build failure:
+`anonymize` is off by default. To turn it on, set `SIGNALOID_ANONYMIZE` to `on`, `1`, `yes` or `true`, in any letter case. You can set it on the command line:
+
+```
+make SIGNALOID_ANONYMIZE=on
+```
+
+or in `config.mk`:
+
+```makefile
+SIGNALOID_ANONYMIZE = on
+```
+
+Any other value, or no value, turns it off. When it is on, `anonymize` runs both on a successful build and on a build failure:
 
 - **Success path** — runs after `filterAndOutput` completes without error.
 - **Failure path** — runs after `onError`, before the original non-zero exit code is propagated.
 
-In both cases, the call is wrapped with `>/dev/null 2>&1 || true`, so a failure of `anonymize` itself is silently ignored and never aborts the build.
+A failure of `anonymize` never changes the exit code of the build. Instead, `all` prints `[WARNING] anonymize failed. No anonymized LLVM IR was produced.` The recipe is silent on success, so a build with anonymization on prints nothing extra. Any output of `anonymize`, including the warnings and the diagnostics of a failed `opt` pass, goes to `stdout`, so it never mixes with the diagnostics that `onError` writes to `stderr`.
 
 ### What it does
 
-The target operates on the combined LLVM IR file produced by the link step (`$(BUILD_DIR)/$(PROGRAM)-link.ll`) and applies two successive `opt` passes:
+The target operates on the combined LLVM IR file produced by the link step (`$(BUILD_DIR)/$(PROGRAM)-link.ll`). It first deletes the output files of any earlier run. If `main-link.ll` is missing, or older than the sources it is built from, `anonymize` stops with `[WARNING] ./build/main-link.ll is missing or out of date.` and produces no output. This happens, for example, when the build fails before the link step. Otherwise, it applies two successive `opt` passes:
 
 1. **Rename symbols and strip dead prototypes**
    ```
@@ -46,11 +62,12 @@ The target operates on the combined LLVM IR file produced by the link step (`$(B
    ```
    Removes all DWARF debug metadata so that source file paths, line numbers, and variable names are not present in the output.
 
+The intermediate `build/main-renamed.ll` is deleted once the final file exists. It still carries the debug information, so it must not outlive the step that strips it.
+
 ### Output
 
 | File | Description |
 |------|-------------|
-| `build/main-renamed.ll` | Intermediate: renamed symbols, dead prototypes removed |
 | `build/main-anon-final.ll` | Final: renamed + debug info stripped |
 
 ### Related target: `reduceAndAnonymize`
@@ -71,7 +88,7 @@ Ensures that compiler and linker diagnostics are forwarded to `stderr` in a clea
 `onError` is called only on the failure path of `all`, after the build command exits with a non-zero status:
 
 ```makefile
-... || { rc=$$?; make --makefile=Makefile.pro onError; make --makefile=Makefile.pro anonymize ...; exit $$rc; }
+... || { rc=$$?; make --makefile=Makefile.pro onError; $(if $(ANONYMIZE_ENABLED),$(ANONYMIZE_RUN);) exit $$rc; }
 ```
 
 It is not called on a successful build.

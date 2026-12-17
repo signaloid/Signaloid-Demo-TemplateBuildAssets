@@ -22,7 +22,10 @@ In `lram` the whole application is copied into SRAM, so the image must fit LRAM.
 In `xip` only the writable sections are copied, so the image is bounded by the
 **flash user region**, not by SRAM. An `xip` application may be far larger than
 LRAM. Overflow in either mode is caught at link time by the linker script's
-`MEMORY` sizes and its overflow `ASSERT`.
+`MEMORY` sizes and its overflow `ASSERT`. The link-time flash bound is the
+126 MiB rev3.0 user region. On rev1.0 only 14 MiB exist (`0x00200000 -
+0x00FFFFFF`), and the link does not check that the image fits there: the
+flashing tool or the user must.
 
 ## SoC drivers
 
@@ -65,6 +68,22 @@ single-beat stores with 512-byte bursts, which is measurable in SD-side latency,
 and it shares the single DMA engine with the application. Two things it does not
 cover -- a large struct assignment (`*a = *b`) is expanded inline and never
 reaches the wrapper, and `memmove` is not wrapped.
+
+## Anonymized LLVM IR
+
+The build can also write an anonymized copy of the combined LLVM IR of the
+application, with symbols renamed and debug information removed, to
+`main-anon-final.ll`. It is off by default. To turn it on, set
+`SIGNALOID_ANONYMIZE` to `on`, `1`, `yes` or `true` (any letter case) in
+`config.mk`, or pass it to `make`:
+
+```makefile
+SIGNALOID_ANONYMIZE = on
+```
+
+If the anonymized IR cannot be produced, the build prints a `[WARNING]` line
+and keeps its own exit code. If the build fails before `main-link.ll` is up to
+date, no anonymized IR is produced.
 
 ## How to flash
 

@@ -78,6 +78,10 @@ include $(TREEROOT)/include/UxHw-SDK.mk
 
 BUILD_DIR           ?= .
 
+SIGNALOID_ANONYMIZE ?= OFF
+ANONYMIZE_ENABLED   := $(filter on 1 yes true,$(shell echo '$(strip $(SIGNALOID_ANONYMIZE))' | tr '[:upper:]' '[:lower:]'))
+ANONYMIZE_RUN       = make --makefile=$(MAKEFILE) anonymize 2>&1 || echo "[WARNING] anonymize failed. No anonymized LLVM IR was produced."
+
 INC_DIRS            += $(INC)
 
 CSOURCES            := $(filter %.c, $(SOURCES))
@@ -211,8 +215,8 @@ ASFLAGS             := --arch=$(TARGET) --mattr=$(MATTR) --filetype=obj
 # to stderr to be consumed by others, e.g., the SCCE backend. On error it will only filter and output to stderr.
 all: $(MAKEFILE)
 	@echo "[INFO] Starting build with SDK: "$(UXHW_SDK_VERSION)
-	make --makefile=$(MAKEFILE) $(PROGRAM).sr $(PROGRAM).bin filterAndOutput || { rc=$$?; make --makefile=$(MAKEFILE) onError; make --makefile=$(MAKEFILE) anonymizeDisabled >/dev/null 2>&1 || true; exit $$rc; }
-	@make --makefile=$(MAKEFILE) anonymizeDisabled >/dev/null 2>&1 || true
+	make --makefile=$(MAKEFILE) $(PROGRAM).sr $(PROGRAM).bin filterAndOutput || { rc=$$?; make --makefile=$(MAKEFILE) onError; $(if $(ANONYMIZE_ENABLED),$(ANONYMIZE_RUN);) exit $$rc; }
+	$(if $(ANONYMIZE_ENABLED),@$(ANONYMIZE_RUN))
 
 # Link with libraries and libuxhw_runtime.
 # Note: Using &> for LLVM-OBJDUMP does not seem to work.
@@ -307,14 +311,13 @@ reduceAndAnonymize: $(BUILD_DIR)/$(PROGRAM)-reduced-anon.ll
 	# 3. Strip
 	$(OPT) --strip-debug -S $(BUILD_DIR)/$(PROGRAM)-reduced-renamed.ll -o $(BUILD_DIR)/$(PROGRAM)-reduced-anon-final.ll
 
+.PHONY: anonymize
 anonymize:
-	# 2. Rename symbols
-	$(OPT) -passes="metarenamer,strip-dead-prototypes" -S $(BUILD_DIR)/$(PROGRAM)-link.ll -o $(BUILD_DIR)/$(PROGRAM)-renamed.ll
-	# 3. Strip
-	$(OPT) --strip-debug -S $(BUILD_DIR)/$(PROGRAM)-renamed.ll -o $(BUILD_DIR)/$(PROGRAM)-anon-final.ll
-
-anonymizeDisabled:
-	@true
+	@$(RM) $(BUILD_DIR)/$(PROGRAM)-renamed.ll $(BUILD_DIR)/$(PROGRAM)-anon-final.ll
+	@env -u MAKEFLAGS -u MFLAGS make --makefile=$(MAKEFILE) -q $(BUILD_DIR)/$(PROGRAM)-link.ll $(MAKEOVERRIDES) >/dev/null 2>&1 || { echo "[WARNING] $(BUILD_DIR)/$(PROGRAM)-link.ll is missing or out of date."; exit 1; }
+	@$(OPT) -passes="metarenamer,strip-dead-prototypes" -S $(BUILD_DIR)/$(PROGRAM)-link.ll -o $(BUILD_DIR)/$(PROGRAM)-renamed.ll
+	@$(OPT) --strip-debug -S $(BUILD_DIR)/$(PROGRAM)-renamed.ll -o $(BUILD_DIR)/$(PROGRAM)-anon-final.ll
+	@$(RM) $(BUILD_DIR)/$(PROGRAM)-renamed.ll
 
 filterAndOutput:
 	touch uld.output
