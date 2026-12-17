@@ -32,7 +32,7 @@ ENTRY(_init)
 
 MEMORY
 {
-	FLASH (rx)  : ORIGIN = (0x200000), LENGTH = (((0xfffffc) + 4) - (0x200000))
+	FLASH (rx)  : ORIGIN = (0x200000), LENGTH = (((0x7fffffc) + 4) - (0x200000))
 	LRAM  (rwx) : ORIGIN = (0x8100000), LENGTH = ((0x814fffc) - (0x8100000) + 4)
 }
 

@@ -68,6 +68,22 @@ and it shares the single DMA engine with the application. Two things it does not
 cover -- a large struct assignment (`*a = *b`) is expanded inline and never
 reaches the wrapper, and `memmove` is not wrapped.
 
+## Anonymized LLVM IR
+
+The build can also write an anonymized copy of the combined LLVM IR of the
+application, with symbols renamed and debug information removed, to
+`main-anon-final.ll`. It is off by default. To turn it on, set
+`SIGNALOID_ANONYMIZE` to `on`, `1`, `yes` or `true` (any letter case) in
+`config.mk`, or pass it to `make`:
+
+```makefile
+SIGNALOID_ANONYMIZE = on
+```
+
+If the anonymized IR cannot be produced, the build prints a `[WARNING]` line
+and keeps its own exit code. If the build fails before `main-link.ll` is up to
+date, no anonymized IR is produced.
+
 ## How to flash
 
 1. Modify the `DEVICE` flag in the `Makefile` to point to your C0-SD device path.
